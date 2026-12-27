@@ -1,0 +1,220 @@
+"""五頁版需要的其他資料：指數、產業別、ETF 收盤與配息、新聞。全部免費來源，每一塊各自失敗各自保留上一次的好資料。
+  python scripts/fetch_extra.py          # 收盤後跑：全部
+  python scripts/fetch_extra.py --news   # 盤中跑：只更新新聞
+"""
+import csv, io, json, os, re, sys, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+X = os.path.join(ROOT, 'data', 'extra'); os.makedirs(X, exist_ok=True)
+TP = timezone(timedelta(hours=8)); NOW = datetime.now(TP)
+UA = 'tw-time-machine/1.0 (+https://github.com)'
+LOG = []
+
+
+def load(n, d=None):
+    p = os.path.join(X, n)
+    return json.load(open(p)) if os.path.exists(p) else d
+
+
+def save(n, o):
+    json.dump(o, open(os.path.join(X, n), 'w'), ensure_ascii=False, separators=(',', ':'))
+
+
+def get(url, tries=2, wait=4):
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=40) as r:
+                b = r.read()
+            time.sleep(wait)
+            return b.decode('utf-8-sig', 'replace')
+        except Exception as e:  # noqa
+            err = e; time.sleep(wait * (i + 2))
+    raise RuntimeError(f'{url.split("?")[0]} {err}')
+
+
+def step(name, f):
+    try:
+        LOG.append((name, 'ok', f()))
+    except Exception as e:  # noqa
+        LOG.append((name, 'FAIL', f'{type(e).__name__}: {e}'))
+    print(*LOG[-1], flush=True)
+
+
+num = lambda s: float(re.sub(r'[^\d.\-]', '', str(s)) or 'nan')
+
+
+def roc(s):
+    s = re.sub(r'\D', '', str(s))
+    if len(s) == 7:
+        s = str(int(s[:3]) + 1911) + s[3:]
+    return f'{s[:4]}-{s[4:6]}-{s[6:8]}'
+
+
+def index():
+    j = json.loads(get('https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX'))
+    r = next(r for r in j if r.get('指數', '').strip() == '發行量加權股價指數')
+    sg = -1 if '-' in r.get('漲跌', '') else 1
+    o = dict(d=roc(r.get('日期') or j[0].get('日期')), close=num(r['收盤指數']), chg=sg * abs(num(r['漲跌點數'])), pct=sg * abs(num(r['漲跌百分比'])))
+    h = load('index.json', {}); h[o['d']] = {**h.get(o['d'], {}), **o}
+    save('index.json', dict(sorted(h.items())[-60:]))
+    return o
+
+
+def otc():
+    j = json.loads(get('https://www.tpex.org.tw/openapi/v1/tpex_index'))
+    r = sorted(j, key=lambda r: str(r.get('Date')))[-1]; c = num(r['Close']); g = num(r['Change'])
+    d = roc(r['Date']); h = load('index.json', {}); h[d] = {**h.get(d, {}), 'd': d, 'otc': round(g / (c - g) * 100, 2), 'otcclose': c}
+    save('index.json', dict(sorted(h.items())[-60:]))
+    return h[d]
+
+
+IND = {'01': '水泥', '02': '食品', '03': '塑膠', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜', '08': '玻璃陶瓷', '09': '造紙', '10': '鋼鐵', '11': '橡膠', '12': '汽車', '14': '建材營造', '15': '航運', '16': '觀光餐旅', '17': '金融保險', '18': '貿易百貨', '20': '其他', '21': '化學', '22': '生技醫療', '23': '油電燃氣', '24': '半導體', '25': '電腦及週邊設備', '26': '光電', '27': '通信網路', '28': '電子零組件', '29': '電子通路', '30': '資訊服務', '31': '其他電子', '32': '文化創意', '33': '農業科技', '34': '電子商務', '35': '綠能環保', '36': '數位雲端', '37': '運動休閒', '38': '居家生活'}
+
+
+def industry():
+    m = {}
+    for u in ('https://openapi.twse.com.tw/v1/opendata/t187ap03_L', 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O'):
+        for r in json.loads(get(u)):
+            c = str(r.get('公司代號') or r.get('SecuritiesCompanyCode') or '').strip(); k = str(r.get('產業別') or r.get('SecuritiesIndustryCode') or '').strip().zfill(2)
+            if c and k in IND:
+                m[c] = IND[k]
+    if len(m) < 1500:
+        raise RuntimeError(f'只有 {len(m)} 家')
+    save('industry.json', m)
+    return len(m)
+
+
+def etf():
+    E = load('etf.json') or load('etf_seed.json'); W = {e['c']: e for e in E['e']}
+    px = {}; d = None
+    for r in csv.DictReader(io.StringIO(get('https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data'))):
+        d = d or roc(r.get('日期', '')); c = r['證券代號'].strip()
+        if c in W:
+            px[c] = num(r['收盤價'])
+    if len(px) < len(W) - 1:
+        raise RuntimeError(f'ETF 收盤只有 {len(px)} 檔')
+    for c, p in px.items():
+        if p == p and p > 0:
+            W[c]['p'] = p
+    E['d'] = d; save('etf.json', E)
+    return d, len(px)
+
+
+def dividends():
+    """除權除息預告表：新的現金股利記下來，發放月份先用除息日後約 25 天估，頁面會寫是估的。"""
+    E = load('etf.json') or load('etf_seed.json'); W = {e['c']: e for e in E['e']}; D = load('dividends.json', {}); new = 0; seen = 0
+    for r in csv.DictReader(io.StringIO(get('https://www.twse.com.tw/exchangeReport/TWT48U_ALL?response=open_data'))):
+        c = (r.get('股票代號') or '').strip(); seen += 1
+        if c not in W:
+            continue
+        ex = roc(r.get('除權息日期') or r.get('除權除息日期') or ''); a = num(r.get('現金股利'))
+        if a == a and a > 0 and ex not in D.setdefault(c, {}):
+            D[c][ex] = a; new += 1
+            m = (datetime.fromisoformat(ex) + timedelta(days=25)).month
+            W[c]['pay'] = [q for q in W[c]['pay'] if q[0] != m] + [[m, a]]; W[c]['est'] = True
+    save('dividends.json', D); save('etf.json', E)
+    return f'{seen} 列，新增 {new}'
+
+
+# ---- 新聞 ----
+# 每個詞的方向。先看長的詞，找到就把那一段拿掉，避免「跌幅收斂」又被算成跌。
+WORDS = {1: '跌幅收斂 由黑翻紅 由貶翻升 影響有限 衝擊有限 貿易休戰 貿易休兵 延長休戰 止跌 反彈 大漲 上漲 走高 收高 收紅 飆 漲停 創新高 創高 新高 買超 回補 升值 利多 優於預期 超預期 成長 年增 月增 看好 上修 調升 降息 擴產 得標 庫藏股 轉盈 回溫 站上 站回 收復 重返 強勁 旺'.split(),
+         -1: '漲幅收斂 由紅翻黑 由升轉貶 上沖下洗 重挫 大跌 下跌 走低 收低 收黑 跌破 跌停 暴跌 翻車 賣超 提款 貶值 利空 不如預期 低於預期 衰退 年減 月減 看淡 下修 調降 升息 關稅 制裁 管制 禁令 反制 裁員 虧損 轉虧 停工 火災 強震 開戰 戰爭 疫情 駭客 資安事件 警示 示警 失守 量縮 崩 恐慌 熊市 跌'.split()}
+LEX = sorted([(w, s) for s, l in WORDS.items() for w in l], key=lambda x: -len(x[0]))
+GROUPS = {'半導體': '半導體 晶片 台積電 聯電 記憶體 晶圓 IC 費半 封測', '電子零組件': 'PCB 被動元件 載板 銅箔 CCL', '電腦及週邊設備': 'AI伺服器 伺服器 廣達 緯創 鴻海 筆電', '航運': '航運 貨櫃 長榮 陽明 萬海 運價', '金融保險': '金控 銀行 壽險 金融股', '生技醫療': '生技 新藥 防疫 疫苗', '通信網路': '網通 低軌衛星 光通訊 CPO 矽光子', '電機機械': '重電 機器人 工具機', '汽車': '電動車 車用 特斯拉', '鋼鐵': '鋼鐵 中鋼', '塑膠': '塑化 台塑 石化'}
+
+
+def mark(t):
+    s = 0; hit = []
+    for w, v in LEX:
+        if w in t:
+            if re.search(r'(未|不|沒|難|恐難|免)' + re.escape(w), t):
+                v = -v
+            s += v; hit.append(w); t = t.replace(w, '／')
+    return (s > 0) - (s < 0), hit[:3]
+
+
+def norm(t):
+    return re.sub(r'[\W_]', '', t)
+
+
+def gdelt(q, span):
+    u = 'https://api.gdeltproject.org/api/v2/doc/doc?' + urllib.parse.urlencode(dict(query=q, mode='artlist', maxrecords=100, format='json', timespan=span, sort='datedesc'))
+    j = json.loads(get(u, tries=3, wait=7))
+    out = []
+    for a in j.get('articles', []):
+        t = re.sub(r'\s+', ' ', a['title']).strip(); t = re.sub(r'(?<=[\u3000-\u9fff\uff00-\uffef]) | (?=[\u3000-\u9fff\uff00-\uffef])', '', t)
+        s = datetime.strptime(a['seendate'], '%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc).astimezone(TP)
+        out.append(dict(t=re.split(r'[|｜]', t)[0].strip()[:70], u=a['url'], s=a['domain'], at=s.isoformat(timespec='minutes')))
+    return out
+
+
+def announcements():
+    """上市櫃公司每日重大訊息，只留對公司有明顯影響的主旨。"""
+    out = []
+    for u in ('https://openapi.twse.com.tw/v1/opendata/t187ap04_L', 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O'):
+        for r in json.loads(get(u)):
+            r = {k.strip(): v for k, v in r.items()}
+            t = re.sub(r'\s+', '', r.get('主旨') or ''); c = r.get('公司代號') or r.get('SecuritiesCompanyCode'); n = r.get('公司名稱') or r.get('CompanyName'); d = roc(r.get('發言日期') or r.get('Date') or '')
+            if re.search('資安|火災|停工|訴訟|虧損|自結|庫藏股|得標|重整|下市|減資|併購|合併|擴產|災|罰|澄清', t):
+                out.append(dict(t=f'{n}：{t}'[:70], u='https://mops.twse.com.tw/mops/#/web/t05sr01_1', s='公開資訊觀測站', at=d + 'T00:00+08:00', k='co', c=c))
+    return out
+
+
+def fed():
+    out = []
+    for i in ET.fromstring(get('https://www.federalreserve.gov/feeds/press_all.xml')).iter('item'):
+        at = parsedate_to_datetime(i.findtext('pubDate')).astimezone(TP)
+        if NOW - at < timedelta(days=4):
+            out.append(dict(t=i.findtext('title').strip()[:110], u=i.findtext('link'), s='美國聯準會', at=at.isoformat(timespec='minutes'), k='w'))
+    return out
+
+
+def news():
+    old = load('news.json', {'items': []}); got = []; ok = {}
+    since = NOW - timedelta(hours=72 if NOW.weekday() in (0, 5, 6) else 24); span = f'{int((NOW - since).total_seconds() // 3600)}h'
+    for k, q in (('tw', '("台股" OR "加權指數" OR "台積電" OR "外資") sourcelang:zht'), ('w', '("美股" OR "費半" OR "聯準會" OR "晶片管制" OR "關稅") sourcelang:zht')):
+        try:
+            r = gdelt(q, span); ok[k] = len(r); got += [dict(a, k=k) for a in r]
+        except Exception as e:  # noqa
+            ok[k] = f'FAIL {e}'
+    for n, f in (('co', announcements), ('fed', fed)):
+        try:
+            r = f(); ok[n] = len(r); got += r
+        except Exception as e:  # noqa
+            ok[n] = f'FAIL {e}'
+    print(ok)
+    if not any(isinstance(v, int) and v for v in ok.values()):
+        raise RuntimeError('全部來源都失敗，保留上次的新聞')
+    got += [i for i in old['items'] if i['u'] not in {g['u'] for g in got}]
+    seen, L = [], []
+    for a in sorted(got, key=lambda a: a['at'], reverse=True):
+        if datetime.fromisoformat(a['at']) < since:
+            continue
+        g = {norm(a['t'])[i:i + 2] for i in range(len(norm(a['t'])) - 1)}
+        if not g or any(len(g & h) / min(len(g), len(h)) > .5 for h in seen):
+            continue
+        seen.append(g); a['m'], a['w'] = mark(a['t']); a['g'] = [n for n, ws in GROUPS.items() if any(w in a['t'] for w in ws.split())]; L.append(a)
+    hit = [a for a in L if a['m']][:40]; rest = [a for a in L if not a['m']][:10]
+    up = sum(a['m'] > 0 for a in hit); dn = sum(a['m'] < 0 for a in hit)
+    o = dict(at=NOW.isoformat(timespec='minutes'), up=up, dn=dn, items=sorted(hit + rest, key=lambda a: a['at'], reverse=True), src=ok)
+    save('news.json', o)
+    # 成績單：交易日開盤前最後一次的判讀記下來，收盤後再對答案。只記事前的，不回頭補。
+    T = load('track.json', {}); d = f'{NOW:%Y-%m-%d}'
+    if NOW.weekday() < 5 and NOW.hour < 9 and up + dn >= 5:
+        T[d] = dict(up=up, dn=dn, at=o['at'], say=(up > dn) - (up < dn))
+    for k, h in load('index.json', {}).items():
+        if k in T and 'pct' in h:
+            T[k]['real'] = h['pct']
+    save('track.json', T)
+    return dict(up=up, dn=dn, n=len(L), src=ok)
+
+
+if __name__ == '__main__':
+    if '--news' not in sys.argv:
+        for n, f in (('指數', index), ('上櫃指數', otc), ('產業別', industry), ('ETF 收盤', etf), ('除息預告', dividends)):
+            step(n, f)
+    step('新聞', news)
+    json.dump([list(map(str, l)) for l in LOG], open(os.path.join(X, 'log.json'), 'w'), ensure_ascii=False, indent=1)
