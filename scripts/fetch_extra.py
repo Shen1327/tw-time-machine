@@ -194,6 +194,8 @@ def gkg(hours):
             if not (8 <= len(tt)) or not (w or l) or not FIN.search(tt):
                 continue
             out.append(dict(t=tt[:64], u=c[4], s=host, n=name, at=k.astimezone(TP).isoformat(timespec='minutes'), k='tw' if l else 'w'))
+    if not okf:
+        raise RuntimeError('GDELT 檔案連不上')
     print(f'GDELT {okf} 包、缺 {bad} 包，中文網站', sorted(hosts.items(), key=lambda x: -x[1])[:25], '符合', len(out))
     return out
 
@@ -220,11 +222,11 @@ def fed():
 
 
 def news():
-    old = load('news.json', {'items': []}); got = []; ok = {}
+    old = load('news.json', {'items': []}); got = []; ok = {}; gat = old.get('gat')
     since = NOW - timedelta(hours=72 if NOW.weekday() in (0, 5, 6) else 24)
     try:
-        fresh = (NOW - datetime.fromisoformat(old['at'])).total_seconds() / 3600 if old.get('at') and old.get('src', {}).get('gdelt') else 99
-        r = gkg(min(30, max(1, fresh + .5))); ok['gdelt'] = len(r); got += r
+        fresh = (NOW - datetime.fromisoformat(old['gat'])).total_seconds() / 3600 if old.get('gat') else 99
+        r = gkg(min(30, max(1, fresh + .5))); ok['gdelt'] = len(r); got += r; gat = NOW.isoformat(timespec='minutes')
     except Exception as e:  # noqa
         ok['gdelt'] = f'FAIL {e}'
     for n, f in (('co', announcements), ('fed', fed)):
@@ -247,7 +249,7 @@ def news():
     L = once_per_event(L)
     hit = [a for a in L if a['m']][:40]; rest = [a for a in L if not a['m']][:10]
     up = sum(a['m'] > 0 for a in hit); dn = sum(a['m'] < 0 for a in hit)
-    o = dict(at=NOW.isoformat(timespec='minutes'), up=up, dn=dn, items=sorted(hit + rest, key=lambda a: a['at'], reverse=True), src=ok)
+    o = dict(at=NOW.isoformat(timespec='minutes'), gat=gat, up=up, dn=dn, items=sorted(hit + rest, key=lambda a: a['at'], reverse=True), src=ok)
     save('news.json', o)
     # 成績單：交易日開盤前最後一次的判讀記下來，收盤後再對答案。只記事前的，不回頭補。
     T = load('track.json', {}); d = f'{NOW:%Y-%m-%d}'
