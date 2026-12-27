@@ -41,7 +41,9 @@ $('fan').textContent='';chips('sm',[['sim','重播一萬次'],['real','真的走
 $('again').onclick=()=>{salt++;sim=null;run()};
 R.forEach((r,k)=>{const d=el('div'),S=(t,L,key)=>{const l=el('label','',t),s=el('select');for(const[v,n]of L){const o=el('option','',n);o.value=v;s.append(o)}s.value=r[key];s.onchange=()=>{r[key]=+s.value;cmp()};l.append(s);return l};d.append(el('b','','甲乙'[k]),S('停損',ST.map(v=>[v,Math.round(v*100)+'%']),'s'),S('停利',[[0,'不設'],[.05,'5%'],[.1,'10%'],[.2,'20%'],[.3,'30%']],'t'));$('rules').append(d)});
 pick('sq','sh',LIST,choose,'成交太少或剛上市的沒有放。');
-onTab(2,()=>{if(cur)return draw(H);LIST().then(L=>choose(L[0])).catch(()=>{$('sl').textContent='資料沒有載入，請重新整理。'})});
+const want=new URLSearchParams(location.search).get('s');
+onTab(2,()=>{if(cur)return draw(H);LIST().then(L=>choose(L.find(x=>x[0]===want)||L[0])).catch(()=>{$('sl').textContent='資料沒有載入，請重新整理。'})});
 addEventListener('resize',()=>{if(cur&&$('p2').clientWidth)draw(H)});
+if(want)$('tabs').children[2].click();
 T.stop={play,realPaths,simPaths,dec};
 }
