@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台股時光機</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1433'/%3E%3Cpath d='M4 16 28 5v11z' fill='%23ff6a4d'/%3E%3Cpath d='M4 16h24v11z' fill='%233ddc9a'/%3E%3C/svg%3E">
 <meta name="description" content="選一檔台股，看它用過去的漲跌重播一萬次會變成什麼樣子，最慘和最好都看得到。還有猜 K 線小遊戲：遮住股名的真實走勢，猜接下來漲還是跌。">
 <meta property="og:title" content="台股時光機">
 <meta property="og:description" content="買了這檔，放一個月會怎樣？一萬次重播給你看。">
@@ -18,7 +19,8 @@ header{display:flex;justify-content:space-between;align-items:center;padding-top
 header button{color:var(--up);border-color:var(--up)}
 header b,header button{flex:none;white-space:nowrap}
 header b{color:var(--ink);font-size:16px;font-weight:700}
-h1{font-size:clamp(32px,9vw,50px);line-height:1.14;font-weight:900;margin:14px 0 14px;text-wrap:balance}
+h1{font-size:clamp(32px,9vw,50px);line-height:1.14;font-weight:900;margin:14px 0 14px}
+h1 span{display:inline-block}
 h2{font-size:24px;line-height:1.25;font-weight:900;margin:0 0 6px}
 p{margin:0 0 12px}
 .find{position:relative}
@@ -68,7 +70,7 @@ dialog button{display:block;margin:0 auto 16px}
 [hidden]{display:none!important}
 .play{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
 .play p{margin:0}.play button{background:var(--up);border-color:var(--up);color:#240a05;min-height:56px;padding:0 24px}
-#game{width:min(100vw,560px);max-width:100vw;max-height:100dvh;padding:14px 18px 18px;border-radius:20px;overflow-y:auto}
+#game{width:min(100%,560px);max-width:100%;max-height:100dvh;padding:14px 18px 18px;border-radius:20px;overflow-y:auto}
 #game p{padding:0;text-align:left}#game .act button{margin:0}
 .gh{display:flex;justify-content:space-between;align-items:center}.gh b{font-size:20px;font-weight:900}.gh button{margin:0!important}
 #gc{position:static;height:min(44dvh,320px);margin:10px 0}
@@ -76,13 +78,13 @@ dialog button{display:block;margin:0 auto 16px}
 #game #gu{background:var(--up);border-color:var(--up);color:#240a05}#game #gd{background:var(--down);border-color:var(--down);color:#04210f}
 #game #gn{background:var(--mid);border-color:var(--mid);color:#1b1a05}
 .small{font-size:14px;margin:10px 0 0}
-@media(max-width:480px){#game{margin:auto 0 0;border-radius:20px 20px 0 0;width:100vw}}
+@media(max-width:540px){#game{margin:auto 0 0;border-radius:20px 20px 0 0;width:100%}}
 </style>
 </head>
 <body>
 <header><b>台股時光機</b><button id="open2">猜 K 線</button></header>
 <main>
-  <h1 id="title">10 萬買台積電，放一個月會怎樣？</h1>
+  <h1 id="title"><span>10 萬買台積電，</span><span>放一個月會怎樣？</span></h1>
   <div class="find"><input id="q" type="search" autocomplete="off" placeholder="換一檔，打股號或名字" aria-label="搜尋股票"><div id="hits"></div></div>
   <div class="stage"><canvas id="cv" role="img" aria-label="一萬次重播的分布圖"></canvas><div class="count">重播第 <b id="num">0</b> 次</div><span class="day" id="day"></span></div>
   <div class="three" aria-live="polite">
@@ -202,11 +204,11 @@ function draw(x,w,h,k,o={}){
 function size(){const c=$('cv'),r=Math.min(2.5,devicePixelRatio||1),w=c.clientWidth||390,h=c.clientHeight||360;c.width=w*r;c.height=h*r;const x=c.getContext('2d');x.setTransform(r,0,0,r,0,0);return[x,w,h]}
 function paint(k){const[x,w,h]=size();draw(x,w,h,k)}
 function play(){cancelAnimationFrame(raf);if(calm){$('num').textContent='10,000';paint(1);return}
-  t0=performance.now();const step=n=>{const k=Math.min(1,(n-t0)/2600);$('num').textContent=Math.max(1,Math.round(N*Math.pow(k,2.4))).toLocaleString('en-US');paint(k);if(k<1)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
+  t0=performance.now();const step=n=>{const k=Math.min(1,Math.max(0,n-t0)/2600);$('num').textContent=Math.max(1,Math.round(N*Math.pow(k,2.4))).toLocaleString('en-US');paint(k);if(k<1)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
 
 function text(){
   const nm=cur[1],a=label(AMTS,amt),d=label(DAYS,days);
-  $('title').textContent=`${a}買${nm}，放${d}會怎樣？`;
+  $('title').replaceChildren(...[`${a}買${nm}，`,`放${d}會怎樣？`].map(t=>{const x=document.createElement('span');x.textContent=t;return x}));
   $('lo').textContent=money(R.lo);$('me').textContent=money(R.me);$('hi').textContent=money(R.hi);
   $('band').textContent=`十次裡有八次，結果落在 ${money(R.p10)} 到 ${money(R.p90)} 之間。`;
   const L=Math.round(R.lose/N*100);
@@ -214,7 +216,7 @@ function text(){
   $('n').textContent=cur[2].length;
   if(pick>=0){const e=R.end[pick],r=R.ord.indexOf(pick);let lo=0,hi=0;for(let t=1;t<=R.H;t++){const v=R.P[pick*R.W+t];if(v<lo)lo=v;if(v>hi)hi=v}
     $('say').textContent=`這個你最後 ${money(e)}（${pc(e)}）。中間最低到 ${pc(lo)}，最高到 ${pc(hi)}。`}
-  else $('say').textContent='';
+  else $('say').textContent='還沒點。第一顆最慘，最後一顆最好。';
 }
 function dots(){$('worlds').innerHTML='';for(let i=0;i<100;i++){const p=R.ord[Math.floor((i+.5)/100*N)],b=document.createElement('button');b.style.setProperty('--c',tint(R.end[p]));
   b.setAttribute('aria-label',`第 ${i+1} 個世界，${pc(R.end[p])}`);b.setAttribute('aria-pressed','false');
