@@ -2,7 +2,8 @@
   site/data/bars/XXXX.json   每檔最近 100 個交易日的日 K
   site/data/scan.json        全市場用預設規則模擬的結果（給掃描表）
   site/data/meta.json        資料日期、檔數、預設規則
-  site/index.html            由 web/index.html 複製
+  site/data/list.json        [股號, 名稱, 近 20 日平均成交金額（百萬）]，依成交金額排序
+  site/*.html                由 web/ 複製（index.html 首頁、pro.html 進階版）
 """
 import json, os, shutil, sys, time
 import numpy as np, pandas as pd
@@ -78,9 +79,11 @@ def main():
     if os.path.exists(SITE):
         shutil.rmtree(SITE)
     os.makedirs(os.path.join(SITE, 'data', 'bars'))
-    shutil.copy(os.path.join(ROOT, 'web', 'index.html'), os.path.join(SITE, 'index.html'))
+    for f in os.listdir(os.path.join(ROOT, 'web')):
+        shutil.copy(os.path.join(ROOT, 'web', f), os.path.join(SITE, f))
     rng = np.random.default_rng(int(asof))
     scan = []
+    listing = []
     n_bars = 0
     for code, s in stocks.items():
         bars = s['bars'][-KEEP_BARS:]
@@ -89,6 +92,8 @@ def main():
                        bars=[[b[0], b[1], b[2], b[3], b[4]] for b in bars]),
                   open(os.path.join(SITE, 'data', 'bars', f'{code}.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         n_bars += 1
+        if len(bars) >= MIN_DAYS and bars[-1][0] == asof_iso:
+            listing.append([code, s['name'], round(sum(b[6] for b in bars[-20:]) / 20 / 1e6, 1)])
         if len(bars) < MIN_DAYS or bars[-1][0] != asof_iso or '-創' in s['name'] or code.startswith('00'):
             continue  # 新股、創新板、ETF（00 開頭）不進掃描表；單檔查詢仍可用
         df = pd.DataFrame(bars, columns=['d', 'Open', 'High', 'Low', 'Close', 'Vol', 'Amt'])
@@ -110,6 +115,8 @@ def main():
                          rsi=rd(ta.get('rsi', float('nan')), 1), al=ta.get('al'), a20=ta.get('a20'), a60=ta.get('a60'), d20=rd(ta.get('d20', float('nan'))), r20=rd(ta.get('r20', float('nan')))))
     scan.sort(key=lambda x: x['sl'])
     json.dump(scan, open(os.path.join(SITE, 'data', 'scan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+    listing.sort(key=lambda x: -x[2])
+    json.dump(listing, open(os.path.join(SITE, 'data', 'list.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     meta = dict(asof=asof_iso, days=len(files), stocks=n_bars, scanned=len(scan), rules=RULES,
                 window=WINDOW, shrink=SHRINK, n_paths=N_PATHS, built=time.strftime('%Y-%m-%d %H:%M:%S'))
     json.dump(meta, open(os.path.join(SITE, 'data', 'meta.json'), 'w'), ensure_ascii=False)

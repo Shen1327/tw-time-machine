@@ -8,12 +8,13 @@
 ## 架構
 
 ```
-data/daily/YYYYMMDD.json   每個交易日的全市場收盤行情（上市：證交所 MI_INDEX；上櫃：櫃買中心 otc）
+data/daily/YYYYMMDD.json   每個交易日的全市場收盤行情（最新一天優先用政府資料開放平臺的上市、上櫃收盤行情；缺漏的日期用證交所 MI_INDEX、櫃買中心 otc 補）
 data/holidays.json         已確認沒有交易的日期（避免重複查詢）
 scripts/fetch_daily.py     補抓缺少的交易日（每次請求間隔 4 秒、單次最多 25 天，避免被證交所封鎖；第一次部署會先用 Yahoo 補歷史）
 scripts/engine.py          模擬引擎：區塊重抽日 K、漂移收縮、波動調整、漲跌停截斷、盤中觸價停損、費用
 scripts/build_site.py      產生 site/：每檔日 K（data/bars/XXXX.json）、全市場掃描（data/scan.json）、meta.json
-web/index.html             前端（同一套引擎的 JavaScript 版，模擬在瀏覽器裡跑）
+web/index.html             首頁：一萬次重播動畫、一百個圓點、猜 K 線小遊戲（按鈕打開）
+web/pro.html               進階版：自訂停損停利、全市場掃描（原本的首頁）
 .github/workflows/update.yml  排程：台北時間 15:40 與 18:10（週一～五）
 ```
 

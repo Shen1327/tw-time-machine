@@ -4,7 +4,7 @@
   python scripts/fetch_daily.py --days 5   # 只補最近 5 個交易日（每日排程用）
 已存在的日期會跳過；假日（沒有資料）會記錄在 data/holidays.json 以免重複查詢。
 """
-import argparse, json, os, re, sys, time
+import argparse, csv, io, json, os, re, sys, time
 from datetime import date, timedelta
 import urllib.request
 
@@ -92,6 +92,75 @@ def fetch_tpex(d: date):
             continue
         rows.append([code, r[iname].strip(), o, h, l, c, int(vol or 0), int(amt or 0)])
     return rows
+
+def get_text(url):
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': UA})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read().decode('utf-8-sig', 'replace')
+        time.sleep(THROTTLE)
+        return raw
+    except Exception as e:  # noqa
+        print(f'  !! 失敗 {url}: {e}', file=sys.stderr)
+        return None
+
+
+def roc_key(s):
+    """民國日期 1151224 -> 20261224"""
+    s = re.sub(r'\D', '', str(s))
+    return f'{int(s[:-4]) + 1911}{s[-4:]}' if len(s) in (6, 7) else (s if len(s) == 8 else None)
+
+
+def parse_open_twse(text):
+    """政府資料開放平臺 11549「個股日成交資訊」CSV。回傳 (日期, rows)"""
+    rows, key = [], None
+    for r in csv.DictReader(io.StringIO(text)):
+        code = (r.get('證券代號') or '').strip()
+        key = key or roc_key(r.get('日期', ''))
+        if not re.fullmatch(r'\d{4}', code):
+            continue
+        o, h, l, c = (num(r[k]) for k in ('開盤價', '最高價', '最低價', '收盤價'))
+        if None in (o, h, l, c) or c <= 0:
+            continue
+        rows.append([code, r['證券名稱'].strip(), o, h, l, c, int(num(r['成交股數']) or 0), int(num(r['成交金額']) or 0)])
+    return key, rows
+
+
+def parse_open_tpex(items):
+    """櫃買中心 OpenAPI 上櫃股票每日收盤行情。回傳 (日期, rows)"""
+    rows, key = [], None
+    for r in items:
+        code = str(r.get('SecuritiesCompanyCode', '')).strip()
+        key = key or roc_key(r.get('Date', ''))
+        if not re.fullmatch(r'\d{4}', code):
+            continue
+        o, h, l, c = (num(r.get(k)) for k in ('Open', 'High', 'Low', 'Close'))
+        if None in (o, h, l, c) or c <= 0:
+            continue
+        rows.append([code, str(r.get('CompanyName', '')).strip(), o, h, l, c, int(num(r.get('TradingShares')) or 0), int(num(r.get('TransactionAmount')) or 0)])
+    return key, rows
+
+
+def fetch_open_latest(have):
+    """最新一天優先用開放授權的資料集（政府資料開放授權條款第 1 版）。成功回傳日期字串，否則 None，由原本的查詢補上。"""
+    text = get_text('https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data')
+    items = get_json('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', retries=1)
+    if not text or not isinstance(items, list):
+        return None
+    try:
+        k1, tw = parse_open_twse(text)
+        k2, two = parse_open_tpex(items)
+    except Exception as e:  # noqa
+        print(f'  !! 開放資料格式不符：{e}', file=sys.stderr)
+        return None
+    if not k1 or k1 != k2 or k1 in have or len(tw) < 900 or len(two) < 700:
+        print(f'  開放資料：上市 {k1}（{len(tw)} 檔）、上櫃 {k2}（{len(two)} 檔），不採用')
+        return None
+    json.dump({'d': f'{k1[:4]}-{k1[4:6]}-{k1[6:]}', 'tw': tw, 'two': two, 'src': 'opendata'},
+              open(os.path.join(DAILY, k1 + '.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+    print(f'  開放資料 {k1}：上市 {len(tw)} 檔、上櫃 {len(two)} 檔')
+    return k1
+
 
 def bootstrap_from_yahoo(need_days: int):
     """資料庫還很空的時候（第一次部署），用 Yahoo 的批次資料一次補齊歷史日 K。
@@ -192,6 +261,9 @@ def main():
         if 0 < len(have) < 60:
             bootstrap_from_yahoo(a.days)
             have = {f[:8] for f in os.listdir(DAILY) if f.endswith('.json')}
+    k = fetch_open_latest(have)
+    if k:
+        have.add(k)
     budget = a.max_requests
     got = 0; d = today
     for _ in range(a.max_back):
