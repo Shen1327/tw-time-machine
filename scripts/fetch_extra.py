@@ -2,7 +2,7 @@
   python scripts/fetch_extra.py          # 收盤後跑：全部
   python scripts/fetch_extra.py --news   # 盤中跑：只更新新聞
 """
-import csv, io, json, os, re, sys, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import csv, html, io, json, os, re, sys, time, zipfile, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -140,14 +140,47 @@ def norm(t):
     return re.sub(r'[\W_]', '', t)
 
 
-def gdelt(q, span):
-    u = 'https://api.gdeltproject.org/api/v2/doc/doc?' + urllib.parse.urlencode(dict(query=q, mode='artlist', maxrecords=100, format='json', timespan=span, sort='datedesc'))
-    j = json.loads(get(u, tries=3, wait=7))
-    out = []
-    for a in j.get('articles', []):
-        t = re.sub(r'\s+', ' ', a['title']).strip(); t = re.sub(r'(?<=[\u3000-\u9fff\uff00-\uffef]) | (?=[\u3000-\u9fff\uff00-\uffef])', '', t)
-        s = datetime.strptime(a['seendate'], '%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc).astimezone(TP)
-        out.append(dict(t=re.split(r'[|｜]', t)[0].strip()[:70], u=a['url'], s=a['domain'], at=s.isoformat(timespec='minutes')))
+TW = re.compile(r'台股|加權指數|大盤|台積電|外資|投信|三大法人|上市|上櫃|櫃買|類股|族群|概念股|半導體|記憶體|晶圓|封測|伺服器|載板|營收|EPS|毛利|外銷訂單|景氣燈號|央行|新台幣|台幣|ETF|航運|金控|鴻海|聯發科|台達電')
+WD = re.compile(r'美股|道瓊|那斯達克|標普|費半|費城半導體|聯準會|Fed|鮑爾|川普|關稅|出口管制|晶片法|輝達|NVIDIA|美光|日圓|日股|韓股|陸股|油價|美債|通膨|非農|CPI|貿易戰|休戰', re.I)
+FIN = re.compile(r'股|市場|經濟|指數|投資|營收|訂單|出口|關稅|晶片|半導體|升息|降息|匯|利率|產業|供應鏈|訂價|獲利|管制|科技|法人|外資|油價|通膨')
+SITES = {'udn.com': '聯合新聞網', 'money.udn.com': '經濟日報', 'ec.ltn.com.tw': '自由財經', 'news.ltn.com.tw': '自由時報', 'chinatimes.com': '中時新聞網', 'ctee.com.tw': '工商時報', 'cna.com.tw': '中央社', 'cnyes.com': '鉅亨網', 'news.cnyes.com': '鉅亨網', 'ettoday.net': 'ETtoday', 'finance.ettoday.net': 'ETtoday', 'technews.tw': '科技新報', 'finance.technews.tw': '科技新報', 'setn.com': '三立新聞網', 'moneydj.com': 'MoneyDJ', 'tw.stock.yahoo.com': 'Yahoo 股市', 'tw.news.yahoo.com': 'Yahoo 新聞', 'newtalk.tw': '新頭殼', 'nownews.com': 'NOWnews', 'storm.mg': '風傳媒', 'cw.com.tw': '天下雜誌', 'businesstoday.com.tw': '今周刊', 'wealth.com.tw': '財訊', 'bnext.com.tw': '數位時代', 'digitimes.com.tw': 'DIGITIMES', 'taiwannews.com.tw': 'Taiwan News', 'rti.org.tw': '中央廣播電臺', 'news.pts.org.tw': '公視新聞', 'tvbs.com.tw': 'TVBS', 'news.tvbs.com.tw': 'TVBS', 'ebc.net.tw': '東森新聞', 'fnc.ebc.net.tw': '東森財經', 'mirrormedia.mg': '鏡週刊', 'epochtimes.com': '大紀元'}
+SIMP = set('国汇涨发个业时东车长门见经济过为华东'.replace('经济', '经')) - set('個')
+
+
+def gkg(hours):
+    """GDELT 每 15 分鐘一包的公開檔案（可商用，需註明來源並連結），裡面有各新聞網站的標題和網址。"""
+    base = 'http://data.gdeltproject.org/gdeltv2/'
+    t = datetime.now(timezone.utc) - timedelta(minutes=20); t = t.replace(minute=t.minute // 15 * 15, second=0, microsecond=0)
+    out = []; okf = bad = 0; hosts = {}
+    for i in range(int(hours * 4)):
+        k = t - timedelta(minutes=15 * i)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f'{base}{k:%Y%m%d%H%M%S}.translation.gkg.csv.zip', headers={'User-Agent': UA}), timeout=40) as r:
+                z = zipfile.ZipFile(io.BytesIO(r.read()))
+        except Exception as e:  # noqa
+            bad += 1; err = e
+            if bad >= 6 and not okf:
+                raise RuntimeError(f'GDELT 檔案連不上：{err}')
+            continue
+        okf += 1
+        for line in io.TextIOWrapper(z.open(z.namelist()[0]), 'utf-8', 'replace'):
+            c = line.rstrip('\n').split('\t')
+            if len(c) < 27 or 'srclc:zho' not in c[25]:
+                continue
+            m = re.search(r'<PAGE_TITLE>(.*?)</PAGE_TITLE>', c[26]); h = re.sub(r'^www\.', '', c[3].lower())
+            if not m:
+                continue
+            host = re.sub(r'^www\.', '', urllib.parse.urlparse(c[4]).netloc.lower()); hosts[host] = hosts.get(host, 0) + 1
+            name = SITES.get(host) or SITES.get(h) or (host if host.endswith('.tw') else None)
+            tt = html.unescape(html.unescape(m.group(1))).strip()
+            if not name or not c[4].startswith('http') or any(q in SIMP for q in tt):
+                continue
+            tt = re.split(r'\s*[|｜]\s*|\s+-\s+', tt)[0].strip(); tt = re.sub(r'\s+', ' ', tt)
+            w = bool(WD.search(tt)); l = bool(TW.search(tt))
+            if not (8 <= len(tt)) or not (w or l) or not FIN.search(tt):
+                continue
+            out.append(dict(t=tt[:64], u=c[4], s=host, n=name, at=k.astimezone(TP).isoformat(timespec='minutes'), k='tw' if l else 'w'))
+    print(f'GDELT {okf} 包、缺 {bad} 包，中文網站', sorted(hosts.items(), key=lambda x: -x[1])[:25], '符合', len(out))
     return out
 
 
@@ -174,12 +207,12 @@ def fed():
 
 def news():
     old = load('news.json', {'items': []}); got = []; ok = {}
-    since = NOW - timedelta(hours=72 if NOW.weekday() in (0, 5, 6) else 24); span = f'{int((NOW - since).total_seconds() // 3600)}h'
-    for k, q in (('tw', '("台股" OR "加權指數" OR "台積電" OR "外資") sourcelang:zht'), ('w', '("美股" OR "費半" OR "聯準會" OR "晶片管制" OR "關稅") sourcelang:zht')):
-        try:
-            r = gdelt(q, span); ok[k] = len(r); got += [dict(a, k=k) for a in r]
-        except Exception as e:  # noqa
-            ok[k] = f'FAIL {e}'
+    since = NOW - timedelta(hours=72 if NOW.weekday() in (0, 5, 6) else 24)
+    try:
+        fresh = (NOW - datetime.fromisoformat(old['at'])).total_seconds() / 3600 if old.get('at') and old.get('src', {}).get('gdelt') else 99
+        r = gkg(min(30, max(1, fresh + .5))); ok['gdelt'] = len(r); got += r
+    except Exception as e:  # noqa
+        ok['gdelt'] = f'FAIL {e}'
     for n, f in (('co', announcements), ('fed', fed)):
         try:
             r = f(); ok[n] = len(r); got += r
