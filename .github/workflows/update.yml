@@ -5,6 +5,9 @@ on:
     # 台北時間 15:40 與 18:10（UTC+8），週一到週五；收盤後證交所約 14:30、櫃買約 15:00 公布
     - cron: '40 7 * * 1-5'
     - cron: '10 10 * * 1-5'
+    # 盤前到收盤，每半小時只更新新聞（08:10 到 13:40）；晚上再一次
+    - cron: '10,40 0-5 * * 1-5'
+    - cron: '10 13 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -32,7 +35,11 @@ jobs:
         run: pip install -q numpy pandas yfinance
 
       - name: 抓取最近交易日資料（證交所＋櫃買中心）
+        if: github.event_name != 'schedule' || github.event.schedule == '40 7 * * 1-5' || github.event.schedule == '10 10 * * 1-5'
         run: python scripts/fetch_daily.py --days 110
+
+      - name: 指數、產業別、ETF、新聞（哪一塊失敗就沿用上次的）
+        run: python scripts/fetch_extra.py ${{ (github.event.schedule == '40 7 * * 1-5' || github.event.schedule == '10 10 * * 1-5' || github.event_name != 'schedule') && ' ' || '--news' }}
 
       - name: 把新資料存回 repo
         run: |
@@ -43,7 +50,10 @@ jobs:
           git push
 
       - name: 全市場模擬並產生網站
-        run: python scripts/build_site.py
+        run: |
+          python scripts/build_site.py
+          python scripts/build_pages.py --out site
+          cp web5/* site/
 
       - uses: actions/configure-pages@v5
         with:
