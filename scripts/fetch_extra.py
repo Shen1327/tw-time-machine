@@ -157,6 +157,7 @@ def norm(t):
 TW = re.compile(r'台股|加權指數|大盤|台積電|外資|投信|三大法人|櫃買|類股|族群|概念股|半導體|記憶體|晶圓|封測|伺服器|載板|外銷訂單|景氣燈號|央行|新台幣|台幣|ETF|航運|金控|鴻海|聯發科|台達電')
 WD = re.compile(r'美股|道瓊|那斯達克|標普|費半|費城半導體|聯準會|Fed|鮑爾|川普|關稅|出口管制|晶片法|輝達|NVIDIA|美光|日圓|日股|韓股|陸股|油價|美債|通膨|非農|CPI|貿易戰|休戰', re.I)
 FIN = re.compile(r'股|市場|經濟|指數|投資|營收|訂單|出口|關稅|晶片|半導體|升息|降息|匯|利率|產業|供應鏈|訂價|獲利|管制|科技|法人|外資|油價|通膨')
+OFF = re.compile('咖啡|飯店|君悅|餐廳|美食|旅遊|演唱會|星座|彩券|球賽|職棒|學者：半導體為台捷')
 SITES = {'udn.com': '聯合新聞網', 'money.udn.com': '經濟日報', 'ec.ltn.com.tw': '自由財經', 'news.ltn.com.tw': '自由時報', 'chinatimes.com': '中時新聞網', 'ctee.com.tw': '工商時報', 'cna.com.tw': '中央社', 'cnyes.com': '鉅亨網', 'news.cnyes.com': '鉅亨網', 'ettoday.net': 'ETtoday', 'finance.ettoday.net': 'ETtoday', 'technews.tw': '科技新報', 'finance.technews.tw': '科技新報', 'setn.com': '三立新聞網', 'moneydj.com': 'MoneyDJ', 'tw.stock.yahoo.com': 'Yahoo 股市', 'tw.news.yahoo.com': 'Yahoo 新聞', 'newtalk.tw': '新頭殼', 'nownews.com': 'NOWnews', 'storm.mg': '風傳媒', 'cw.com.tw': '天下雜誌', 'businesstoday.com.tw': '今周刊', 'wealth.com.tw': '財訊', 'bnext.com.tw': '數位時代', 'digitimes.com.tw': 'DIGITIMES', 'taiwannews.com.tw': 'Taiwan News', 'rti.org.tw': '中央廣播電臺', 'news.pts.org.tw': '公視新聞', 'tvbs.com.tw': 'TVBS', 'news.tvbs.com.tw': 'TVBS', 'ebc.net.tw': '東森新聞', 'fnc.ebc.net.tw': '東森財經', 'mirrormedia.mg': '鏡週刊', 'epochtimes.com': '大紀元', 'epochtimes.com.tw': '大紀元', 'news.ustv.com.tw': '非凡新聞'}
 SIMP = set('国汇涨发个业时东车长门见经济过为华东'.replace('经济', '经')) - set('個')
 
@@ -238,6 +239,7 @@ def news():
     if not any(isinstance(v, int) and v for v in ok.values()):
         raise RuntimeError('全部來源都失敗，保留上次的新聞')
     got += [i for i in old['items'] if i['u'] not in {g['u'] for g in got}]
+    got = [i for i in got if i.get('k') == 'co' or i.get('s') == '美國聯準會' or ((TW.search(i['t']) or WD.search(i['t'])) and not OFF.search(i['t']))]
     seen, L = [], []
     for a in sorted(got, key=lambda a: a['at'], reverse=True):
         if datetime.fromisoformat(a['at']) < since:
@@ -249,7 +251,7 @@ def news():
     L = once_per_event(L)
     hit = [a for a in L if a['m']][:40]; rest = [a for a in L if not a['m']][:10]
     up = sum(a['m'] > 0 for a in hit); dn = sum(a['m'] < 0 for a in hit)
-    o = dict(at=NOW.isoformat(timespec='minutes'), gat=gat, up=up, dn=dn, items=sorted(hit + rest, key=lambda a: a['at'], reverse=True), src=ok)
+    o = dict(at=NOW.isoformat(timespec='minutes'), gat=gat, up=up, dn=dn, items=hit + rest, src=ok)
     save('news.json', o)
     # 成績單：交易日開盤前最後一次的判讀記下來，收盤後再對答案。只記事前的，不回頭補。
     T = load('track.json', {}); d = f'{NOW:%Y-%m-%d}'
