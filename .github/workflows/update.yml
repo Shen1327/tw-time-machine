@@ -2,12 +2,10 @@ name: 每日更新台股資料並部署網站
 
 on:
   schedule:
-    # 台北時間 15:40 與 18:10（UTC+8），週一到週五；收盤後證交所約 14:30、櫃買約 15:00 公布
-    - cron: '40 7 * * 1-5'
-    - cron: '10 10 * * 1-5'
-    # 盤前到收盤，每半小時只更新新聞（08:10 到 13:40）；晚上再一次
-    - cron: '10,40 0-5 * * 1-5'
-    - cron: '10 13 * * *'
+    # GitHub 的排程常晚幾個小時，也會漏跑，所以多排幾次；每次都由 need_full.py 看缺什麼就補什麼
+    - cron: '7 * * * *'
+    # 台北 08:37 到 14:37，週一到週五，多更新一次新聞
+    - cron: '37 0-6 * * 1-5'
   workflow_dispatch:
   push:
     branches: [main]
@@ -24,8 +22,11 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # 排隊等很久的那次也要拿最新的，不然存回去會被擋
 
       - uses: actions/setup-python@v5
         with:
@@ -34,12 +35,16 @@ jobs:
       - name: 安裝套件
         run: pip install -q numpy pandas yfinance
 
+      - id: need
+        name: 看最近一個交易日的收盤資料缺不缺
+        run: echo "full=$(python scripts/need_full.py)" | tee -a "$GITHUB_OUTPUT"
+
       - name: 抓取最近交易日資料（證交所＋櫃買中心）
-        if: github.event_name != 'schedule' || github.event.schedule == '40 7 * * 1-5' || github.event.schedule == '10 10 * * 1-5'
+        if: steps.need.outputs.full == '1'
         run: python scripts/fetch_daily.py --days 110
 
       - name: 指數、產業別、ETF、新聞（哪一塊失敗就沿用上次的）
-        run: python scripts/fetch_extra.py ${{ (github.event.schedule == '40 7 * * 1-5' || github.event.schedule == '10 10 * * 1-5' || github.event_name != 'schedule') && ' ' || '--news' }}
+        run: python scripts/fetch_extra.py ${{ steps.need.outputs.full != '1' && '--news' || '' }}
 
       - name: 把新資料存回 repo
         run: |
@@ -47,7 +52,8 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/
           git diff --cached --quiet || git commit -m "data: $(date -u +'%Y-%m-%d %H:%M UTC')"
-          git push
+          git pull --rebase origin main
+          git push origin HEAD:main
 
       - name: 全市場模擬並產生網站
         run: |
@@ -63,5 +69,18 @@ jobs:
         with:
           path: site
 
-      - id: deployment
+      # 剛上傳的檔案 GitHub 有時要等一下才查得到，馬上部署會說找不到；失敗就等一下再試，最多三次
+      - id: d1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.d1.outcome == 'failure'
+        run: sleep 45
+      - id: d2
+        if: steps.d1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.d2.outcome == 'failure'
+        run: sleep 180
+      - id: d3
+        if: steps.d2.outcome == 'failure'
         uses: actions/deploy-pages@v4

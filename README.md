@@ -15,7 +15,7 @@ scripts/engine.py          模擬引擎：區塊重抽日 K、漂移收縮、波
 scripts/build_site.py      產生 site/：每檔日 K（data/bars/XXXX.json）、全市場掃描（data/scan.json）、meta.json
 web/index.html             首頁：一萬次重播動畫、一百個圓點、猜 K 線小遊戲（按鈕打開）
 web/pro.html               進階版：自訂停損停利、全市場掃描（原本的首頁）
-.github/workflows/update.yml  排程：台北時間 15:40 與 18:10（週一～五）
+.github/workflows/update.yml  排程：每小時一次，盤中半小時一次；缺收盤資料就補，GitHub 可能會晚跑
 ```
 
 ## 第一次部署
