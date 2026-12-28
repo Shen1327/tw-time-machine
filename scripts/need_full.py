@@ -1,5 +1,5 @@
 """這次要不要抓收盤資料？看的是「缺不缺」，不看排程是哪一條，因為 GitHub 的排程常常晚好幾個小時，也會整條漏掉。
-最近一個已經收盤的交易日（台北 15:05 之後算收盤）還沒有完整資料就印 1，否則印 0。"""
+最近一個已經收盤的交易日（台北 15:05 之後算收盤）還沒有個股或加權指數就印 1，否則印 0。"""
 import json, os, sys
 from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +14,7 @@ def last_closed(now, holidays):
 
 def need(now, holidays, have, index):
     d = last_closed(now, holidays)
-    return f'{d:%Y%m%d}' not in have or f'{d:%Y-%m-%d}' not in index
+    return f'{d:%Y%m%d}' not in have or 'close' not in index.get(f'{d:%Y-%m-%d}', {})  # 加權指數常比個股晚公布
 
 
 if __name__ == '__main__':
