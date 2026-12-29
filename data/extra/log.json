@@ -11,8 +11,8 @@
  ],
  [
   "產業別",
-  "FAIL",
-  "RuntimeError: https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O IncompleteRead(1080952 bytes read, 9381 more expected)"
+  "ok",
+  "1998"
  ],
  [
   "ETF 收盤",
@@ -27,6 +27,6 @@
  [
   "新聞",
   "ok",
-  "{'up': 24, 'dn': 16, 'n': 101, 'src': {'gdelt': 60, 'co': 11, 'fed': 0}}"
+  "{'up': 23, 'dn': 17, 'n': 90, 'src': {'gdelt': 61, 'co': 11, 'fed': 0}}"
  ]
 ]
