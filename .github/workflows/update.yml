@@ -59,7 +59,7 @@ jobs:
         run: |
           python scripts/build_site.py
           python scripts/build_pages.py --out site
-          cp web5/* site/
+          cp -r web5/* site/
 
       - uses: actions/configure-pages@v5
         with:
