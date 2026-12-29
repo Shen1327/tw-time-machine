@@ -11,8 +11,8 @@
  ],
  [
   "產業別",
-  "ok",
-  "1995"
+  "FAIL",
+  "RuntimeError: https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O IncompleteRead(1080952 bytes read, 9381 more expected)"
  ],
  [
   "ETF 收盤",
@@ -22,11 +22,11 @@
  [
   "除息預告",
   "ok",
-  "17 列，新增 0"
+  "18 列，新增 0"
  ],
  [
   "新聞",
   "ok",
-  "{'up': 20, 'dn': 20, 'n': 137, 'src': {'gdelt': 102, 'co': 11, 'fed': 0}}"
+  "{'up': 24, 'dn': 16, 'n': 101, 'src': {'gdelt': 60, 'co': 11, 'fed': 0}}"
  ]
 ]
