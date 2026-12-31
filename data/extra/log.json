@@ -22,11 +22,11 @@
  [
   "除息預告",
   "ok",
-  "18 列，新增 0"
+  "22 列，新增 0"
  ],
  [
   "新聞",
   "ok",
-  "{'up': 16, 'dn': 24, 'n': 113, 'src': {'gdelt': 80, 'co': 18, 'fed': 2}}"
+  "{'up': 16, 'dn': 22, 'n': 106, 'src': {'gdelt': 84, 'co': 'FAIL https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O HTTP Error 525: <none>', 'fed': 2}}"
  ]
 ]
