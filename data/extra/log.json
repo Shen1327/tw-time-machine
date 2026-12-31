@@ -27,6 +27,6 @@
  [
   "新聞",
   "ok",
-  "{'up': 16, 'dn': 22, 'n': 106, 'src': {'gdelt': 84, 'co': 'FAIL https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O HTTP Error 525: <none>', 'fed': 2}}"
+  "{'up': 15, 'dn': 25, 'n': 83, 'src': {'gdelt': 75, 'co': 18, 'fed': 2}}"
  ]
 ]
